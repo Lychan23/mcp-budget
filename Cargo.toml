@@ -1,0 +1,20 @@
+[package]
+name = "mcp-budget"
+version = "0.1.0"
+edition = "2021"
+description = "Measure the context-window token cost of your MCP servers and fail CI on schema bloat."
+license = "MIT"
+readme = "README.md"
+
+[[bin]]
+name = "mcp-budget"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tiktoken-rs = "0.6"
+tokio = { version = "1.43", features = ["rt-multi-thread", "macros", "process", "io-util", "io-std", "time"] }

@@ -1,0 +1,192 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone)]
+pub enum ServerSpec {
+    Stdio {
+        command: String,
+        args: Vec<String>,
+        env: BTreeMap<String, String>,
+    },
+    #[allow(dead_code)]
+    Http {
+        url: String,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RawTool {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(rename = "inputSchema", default)]
+    pub input_schema: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolCost {
+    pub name: String,
+    pub total_tokens: usize,
+    pub name_tokens: usize,
+    pub description_tokens: usize,
+    pub schema_tokens: usize,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum BudgetStatus {
+    Ok,
+    Warn,
+    Fail,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerReport {
+    pub name: String,
+    pub tool_count: usize,
+    pub schema_tokens: usize,
+    pub description_tokens: usize,
+    pub name_tokens: usize,
+    pub total_tokens: usize,
+    pub budget_limit: Option<usize>,
+    pub status: BudgetStatus,
+    pub error: Option<String>,
+    pub tools: Vec<ToolCost>,
+}
+
+impl ServerReport {
+    pub fn from_tools(name: &str, mut tools: Vec<ToolCost>) -> Self {
+        tools.sort_by(|a, b| b.total_tokens.cmp(&a.total_tokens).then_with(|| a.name.cmp(&b.name)));
+        let schema_tokens = tools.iter().map(|t| t.schema_tokens).sum();
+        let description_tokens = tools.iter().map(|t| t.description_tokens).sum();
+        let name_tokens = tools.iter().map(|t| t.name_tokens).sum();
+        let total_tokens = tools.iter().map(|t| t.total_tokens).sum();
+        Self {
+            name: name.to_string(),
+            tool_count: tools.len(),
+            schema_tokens,
+            description_tokens,
+            name_tokens,
+            total_tokens,
+            budget_limit: None,
+            status: BudgetStatus::Ok,
+            error: None,
+            tools,
+        }
+    }
+
+    pub fn with_error(name: &str, message: String) -> Self {
+        Self {
+            name: name.to_string(),
+            tool_count: 0,
+            schema_tokens: 0,
+            description_tokens: 0,
+            name_tokens: 0,
+            total_tokens: 0,
+            budget_limit: None,
+            status: BudgetStatus::Error,
+            error: Some(message),
+            tools: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetReport {
+    pub tokenizer: String,
+    pub total_tokens: usize,
+    pub max_total: Option<usize>,
+    pub total_status: BudgetStatus,
+    pub servers: Vec<ServerReport>,
+    #[serde(skip_serializing)]
+    pub top_tools_limit: usize,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetPolicy {
+    pub tokenizer: Option<String>,
+    pub max_total: Option<usize>,
+    pub max_per_server: Option<usize>,
+    pub warn_ratio: Option<f64>,
+    #[serde(default)]
+    pub servers: BTreeMap<String, ServerBudgetRule>,
+    #[serde(default)]
+    pub ignore: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerBudgetRule {
+    pub max_tokens: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub schema_version: u32,
+    pub tokenizer: String,
+    pub total_tokens: usize,
+    pub servers: BTreeMap<String, SnapshotServer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotServer {
+    pub total_tokens: usize,
+    pub tool_count: usize,
+    pub tools: BTreeMap<String, SnapshotTool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotTool {
+    pub total_tokens: usize,
+    pub name_tokens: usize,
+    pub description_tokens: usize,
+    pub schema_tokens: usize,
+}
+
+impl Snapshot {
+    pub fn from_reports(tokenizer: &str, reports: &[ServerReport]) -> Self {
+        let mut servers = BTreeMap::new();
+        let mut total_tokens = 0usize;
+
+        for report in reports {
+            total_tokens += report.total_tokens;
+            let mut tools = BTreeMap::new();
+            for tool in &report.tools {
+                tools.insert(
+                    tool.name.clone(),
+                    SnapshotTool {
+                        total_tokens: tool.total_tokens,
+                        name_tokens: tool.name_tokens,
+                        description_tokens: tool.description_tokens,
+                        schema_tokens: tool.schema_tokens,
+                    },
+                );
+            }
+            servers.insert(
+                report.name.clone(),
+                SnapshotServer {
+                    total_tokens: report.total_tokens,
+                    tool_count: report.tool_count,
+                    tools,
+                },
+            );
+        }
+
+        Self {
+            schema_version: 1,
+            tokenizer: tokenizer.to_string(),
+            total_tokens,
+            servers,
+        }
+    }
+}

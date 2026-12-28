@@ -1,0 +1,11 @@
+{
+  "tokenizer": "cl100k_base",
+  "maxTotal": 15000,
+  "maxPerServer": 6000,
+  "warnRatio": 0.85,
+  "servers": {
+    "github": { "maxTokens": 8000 },
+    "playwright": { "maxTokens": 6000 }
+  },
+  "ignore": ["local-experimental"]
+}

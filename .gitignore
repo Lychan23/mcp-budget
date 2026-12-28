@@ -1,0 +1,8 @@
+/target
+Cargo.lock
+.plans/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
