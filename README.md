@@ -64,7 +64,7 @@ mcp-budget diff --baseline .mcp-budget.lock.json --max-delta 500 --fail-on-added
 ## Example Output
 
 ```text
-mcp-budget v0.1.1  (tokenizer: cl100k_base)
+mcp-budget v0.1.2  (tokenizer: cl100k_base)
 
 SERVER                  TOOLS    NAME     SCHEMA       DESC     TOTAL  STATUS
 --------------------------------------------------------------------------------
@@ -109,7 +109,7 @@ Use `--format json` for machine-readable output or `--format markdown` for GitHu
 - [Security](SECURITY.md)
 - [Changelog](CHANGELOG.md)
 
-## Current Limitations (v0.1.1)
+## Current Limitations (v0.1.2)
 
 - Supports `stdio` MCP servers. Streamable HTTP/SSE transport is planned next.
 

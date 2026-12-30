@@ -191,6 +191,13 @@ async fn run_snapshot(args: SnapshotArgs) -> Result<u8> {
 
 async fn run_diff(args: DiffArgs) -> Result<u8> {
     let baseline = load_snapshot(&args.baseline)?;
+    if baseline.schema_version < model::SNAPSHOT_SCHEMA_VERSION {
+        eprintln!(
+            "warning: baseline snapshot uses schemaVersion {} (no contentHash); run `mcp-budget snapshot` to upgrade to v{}",
+            baseline.schema_version,
+            model::SNAPSHOT_SCHEMA_VERSION
+        );
+    }
     let config_path = config::discover_mcp_config(args.config.as_deref())?;
     let servers = config::mcp_json::load_servers(&config_path)?;
     let policy = config::load_budget_policy(args.budget_file.as_deref())?;

@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.2] — 2026-12-30
+
+### Added
+- **Cross-platform stdio integration tests:** Added `tests/stdio_integration.rs` with a self-invoked mock MCP server verifying multi-page `tools/list`, `contentHash` output, and pagination cycle detection with zero external runtime dependencies.
+- **Windows spawn hint:** Added an actionable `.cmd` shim hint when spawning `npx`, `npm`, `pnpx`, `pnpm`, or `yarn` fails with `NotFound` on Windows.
+- **v1 baseline warning in `diff`:** Prints a warning to `stderr` when diffing a `schemaVersion: 1` lockfile without `contentHash` (keeping `stdout` clean for JSON/Markdown output).
+- **CI job summary docs:** Documented piping `--format markdown` straight into `$GITHUB_STEP_SUMMARY` in `docs/ci-integration.md`.
+
+### Fixed
+- **Deterministic top-tools ordering:** Added `(server, tool)` tie-breaking when multiple tools share the same token count in both table and Markdown reports.
+
 ## [0.1.1] — 2026-12-30
 
 ### Fixed
