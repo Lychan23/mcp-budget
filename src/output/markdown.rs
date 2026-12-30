@@ -89,7 +89,7 @@ pub fn format_check_report(report: &BudgetReport) -> String {
                 all_tools.push((&server.name, &tool.name, tool.total_tokens));
             }
         }
-        all_tools.sort_by_key(|a| std::cmp::Reverse(a.2));
+        all_tools.sort_by_key(|a| (std::cmp::Reverse(a.2), a.0, a.1));
 
         if !all_tools.is_empty() {
             let _ = writeln!(out);

@@ -77,4 +77,4 @@ Add `--fail-on-added`, `--fail-on-removed`, or `--fail-on-modified` to exit with
 
 - **Timeout waiting for `initialize`:** Increase `--timeout 60`. `mcp-budget` automatically prints the last 1 KB of the server's `stderr` on timeouts and disconnects (UTF-8 safe, rolling 64 KiB buffer).
 - **Command not found on Windows:** Use `npx.cmd` instead of `npx` (or `uvx.exe` if needed).
-- **HTTP/SSE server warning:** v0.1.1 currently supports `stdio` servers only.
+- **HTTP/SSE server warning:** v0.1.2 currently supports `stdio` servers only.

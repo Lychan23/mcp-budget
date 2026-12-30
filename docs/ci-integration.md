@@ -41,10 +41,10 @@ jobs:
 
 ## Markdown Output for PR Comments
 
-Use `--format markdown` to generate a ready-to-post GitHub PR comment:
+Use `--format markdown` to generate a ready-to-post GitHub PR comment or write straight to the Actions job summary:
 
 ```bash
-mcp-budget diff --baseline .mcp-budget.lock.json --format markdown > mcp-budget-report.md
+mcp-budget diff --baseline .mcp-budget.lock.json --format markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
 ## JSON Output in Scripts

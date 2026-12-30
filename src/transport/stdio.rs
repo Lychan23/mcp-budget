@@ -40,9 +40,13 @@ impl StdioClient {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
 
-        let mut child = cmd
-            .spawn()
-            .with_context(|| format!("failed to spawn command `{command}`"))?;
+        let mut child = cmd.spawn().map_err(|err| {
+            let is_not_found = err.kind() == std::io::ErrorKind::NotFound;
+            anyhow::anyhow!(
+                "{}",
+                format_spawn_error(command, cfg!(windows), is_not_found, &err.to_string())
+            )
+        })?;
 
         let stdin = child.stdin.take().context("missing child stdin")?;
         let stdout = child.stdout.take().context("missing child stdout")?;
@@ -274,6 +278,18 @@ fn truncate_utf8_tail(text: &str, max_bytes: usize) -> String {
     format!("...{}", &text[start..])
 }
 
+fn format_spawn_error(command: &str, is_windows: bool, is_not_found: bool, err: &str) -> String {
+    if is_windows && is_not_found {
+        let lower = command.to_ascii_lowercase();
+        if matches!(lower.as_str(), "npx" | "npm" | "pnpx" | "pnpm" | "yarn") {
+            return format!(
+                "failed to spawn command `{command}`: {err} (hint: on Windows use `{command}.cmd`)"
+            );
+        }
+    }
+    format!("failed to spawn command `{command}`: {err}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -296,5 +312,13 @@ mod tests {
         // Slicing 5 bytes from the end lands inside the first 'é' (2 bytes each).
         let truncated = truncate_utf8_tail(text, 5);
         assert_eq!(truncated, "...éé");
+    }
+
+    #[test]
+    fn format_spawn_error_adds_windows_cmd_shim_hint() {
+        let msg = format_spawn_error("npx", true, true, "program not found");
+        assert!(msg.contains("npx.cmd"));
+        let unix_msg = format_spawn_error("npx", false, true, "program not found");
+        assert!(!unix_msg.contains("npx.cmd"));
     }
 }

@@ -81,7 +81,7 @@ pub fn format_check_report(report: &BudgetReport) -> String {
                 all_tools.push((&server.name, &tool.name, tool.total_tokens));
             }
         }
-        all_tools.sort_by_key(|a| std::cmp::Reverse(a.2));
+        all_tools.sort_by_key(|a| (std::cmp::Reverse(a.2), a.0, a.1));
 
         if !all_tools.is_empty() {
             let _ = writeln!(out);
@@ -263,6 +263,45 @@ mod tests {
         assert!(rendered.contains("demo"));
         assert!(rendered.contains("2"));
         assert!(rendered.contains("OK (limit: 100)"));
+    }
+
+    #[test]
+    fn top_tools_breaks_ties_deterministically_by_server_then_tool() {
+        let report = BudgetReport {
+            tokenizer: "approx".to_string(),
+            total_tokens: 30,
+            max_total: None,
+            total_status: BudgetStatus::Ok,
+            servers: vec![
+                ServerReport::from_tools(
+                    "zeta",
+                    vec![ToolCost {
+                        name: "a_tool".to_string(),
+                        total_tokens: 15,
+                        name_tokens: 1,
+                        description_tokens: 4,
+                        schema_tokens: 10,
+                        content_hash: None,
+                    }],
+                ),
+                ServerReport::from_tools(
+                    "alpha",
+                    vec![ToolCost {
+                        name: "z_tool".to_string(),
+                        total_tokens: 15,
+                        name_tokens: 1,
+                        description_tokens: 4,
+                        schema_tokens: 10,
+                        content_hash: None,
+                    }],
+                ),
+            ],
+            top_tools_limit: 2,
+        };
+        let rendered = format_check_report(&report);
+        let alpha_pos = rendered.find("alpha::z_tool").unwrap();
+        let zeta_pos = rendered.find("zeta::a_tool").unwrap();
+        assert!(alpha_pos < zeta_pos);
     }
 
     #[test]
