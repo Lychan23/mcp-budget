@@ -8,11 +8,11 @@ Pick whichever method fits your environment:
 
 - **Windows (PowerShell):**
   ```powershell
-  irm https://raw.githubusercontent.com/Lychan23/mcp-budget/main/scripts/install.ps1 | iex
+  irm https://raw.githubusercontent.com/Lychan23/mcp-budget/master/scripts/install.ps1 | iex
   ```
 - **macOS & Linux:**
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/Lychan23/mcp-budget/main/scripts/install.sh | sh
+  curl -fsSL https://raw.githubusercontent.com/Lychan23/mcp-budget/master/scripts/install.sh | sh
   ```
 - **Cargo:**
   ```bash
@@ -43,21 +43,23 @@ Use `--tokenizer approx` for an instant `chars / 4` estimate, or `--tokenizer o2
 
 ## 3. Check All Servers in a Project
 
-Run `check` inside any repo containing `.mcp.json`, `mcp.json`, or `.cursor/mcp.json`:
+Run `check` inside any repo containing `.mcp.json`, `mcp.json`, `.cursor/mcp.json`, or `.vscode/mcp.json`:
 
 ```bash
 mcp-budget check
 ```
 
-Or pass an explicit config path and limits:
+Or pass an explicit config path, limits, and concurrency:
 
 ```bash
-mcp-budget check --config ./mcp.json --max-total 15000 --max-per-server 6000 --top 10
+mcp-budget check --config ./mcp.json --max-total 15000 --max-per-server 6000 --top 10 --concurrency 4
 ```
+
+Use `--format markdown` to render a PR-ready summary table.
 
 ## 4. Lock a Baseline and Catch Bloat
 
-Create a commit-safe snapshot of your current token counts:
+Create a commit-safe snapshot of your current token counts and content hashes:
 
 ```bash
 mcp-budget snapshot --out .mcp-budget.lock.json
@@ -69,10 +71,10 @@ Later—after updating an MCP server or editing a tool schema—run `diff`:
 mcp-budget diff --baseline .mcp-budget.lock.json --max-delta 500
 ```
 
-Add `--fail-on-added` to exit with code `1` whenever a server introduces a brand-new tool.
+Add `--fail-on-added`, `--fail-on-removed`, or `--fail-on-modified` to exit with code `1` on those schema changes (including reworded descriptions with identical token counts). Both `snapshot` and `diff` also accept `--server`, `--budget-file`, `--allow-errors`, and `--concurrency`.
 
 ## Troubleshooting
 
-- **Timeout waiting for `initialize`:** Increase `--timeout 60`. `mcp-budget` automatically prints the last 1 KB of the server's `stderr` on timeouts and disconnects.
+- **Timeout waiting for `initialize`:** Increase `--timeout 60`. `mcp-budget` automatically prints the last 1 KB of the server's `stderr` on timeouts and disconnects (UTF-8 safe, rolling 64 KiB buffer).
 - **Command not found on Windows:** Use `npx.cmd` instead of `npx` (or `uvx.exe` if needed).
-- **HTTP/SSE server warning:** v0.1.0 currently supports `stdio` servers only.
+- **HTTP/SSE server warning:** v0.1.1 currently supports `stdio` servers only.

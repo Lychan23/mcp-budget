@@ -34,10 +34,7 @@ pub fn load_servers(path: &Path) -> Result<BTreeMap<String, ServerSpec>> {
 
 pub fn parse_servers_json(raw: &str) -> Result<BTreeMap<String, ServerSpec>> {
     let parsed: RawMcpConfig = serde_json::from_str(raw)?;
-    let map = parsed
-        .mcp_servers
-        .or(parsed.servers)
-        .unwrap_or_default();
+    let map = parsed.mcp_servers.or(parsed.servers).unwrap_or_default();
 
     let mut out = BTreeMap::new();
     for (name, entry) in map {
@@ -72,7 +69,10 @@ mod tests {
         }"#;
         let servers = parse_servers_json(json).unwrap();
         assert_eq!(servers.len(), 1);
-        assert!(matches!(servers.get("demo"), Some(ServerSpec::Stdio { .. })));
+        assert!(matches!(
+            servers.get("demo"),
+            Some(ServerSpec::Stdio { .. })
+        ));
     }
 
     #[test]
@@ -83,6 +83,26 @@ mod tests {
             }
         }"#;
         let servers = parse_servers_json(json).unwrap();
-        assert!(matches!(servers.get("remote"), Some(ServerSpec::Http { .. })));
+        assert!(matches!(
+            servers.get("remote"),
+            Some(ServerSpec::Http { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_server_without_command_or_url() {
+        let json = r#"{
+            "mcpServers": {
+                "broken": { "args": ["--flag"] }
+            }
+        }"#;
+        let err = parse_servers_json(json).unwrap_err();
+        assert!(err.to_string().contains("broken"));
+    }
+
+    #[test]
+    fn handles_empty_config_object() {
+        let servers = parse_servers_json("{}").unwrap();
+        assert!(servers.is_empty());
     }
 }
