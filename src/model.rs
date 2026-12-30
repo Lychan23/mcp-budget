@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub const SNAPSHOT_SCHEMA_VERSION: u32 = 2;
+
 #[derive(Debug, Clone)]
 pub enum ServerSpec {
     Stdio {
@@ -11,18 +13,22 @@ pub enum ServerSpec {
         env: BTreeMap<String, String>,
     },
     #[allow(dead_code)]
-    Http {
-        url: String,
-    },
+    Http { url: String },
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RawTool {
     pub name: String,
     #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
     pub description: Option<String>,
     #[serde(rename = "inputSchema", default)]
     pub input_schema: Option<Value>,
+    #[serde(rename = "outputSchema", default)]
+    pub output_schema: Option<Value>,
+    #[serde(default)]
+    pub annotations: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -33,6 +39,8 @@ pub struct ToolCost {
     pub name_tokens: usize,
     pub description_tokens: usize,
     pub schema_tokens: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -61,7 +69,11 @@ pub struct ServerReport {
 
 impl ServerReport {
     pub fn from_tools(name: &str, mut tools: Vec<ToolCost>) -> Self {
-        tools.sort_by(|a, b| b.total_tokens.cmp(&a.total_tokens).then_with(|| a.name.cmp(&b.name)));
+        tools.sort_by(|a, b| {
+            b.total_tokens
+                .cmp(&a.total_tokens)
+                .then_with(|| a.name.cmp(&b.name))
+        });
         let schema_tokens = tools.iter().map(|t| t.schema_tokens).sum();
         let description_tokens = tools.iter().map(|t| t.description_tokens).sum();
         let name_tokens = tools.iter().map(|t| t.name_tokens).sum();
@@ -151,6 +163,8 @@ pub struct SnapshotTool {
     pub name_tokens: usize,
     pub description_tokens: usize,
     pub schema_tokens: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
 }
 
 impl Snapshot {
@@ -169,6 +183,7 @@ impl Snapshot {
                         name_tokens: tool.name_tokens,
                         description_tokens: tool.description_tokens,
                         schema_tokens: tool.schema_tokens,
+                        content_hash: tool.content_hash.clone(),
                     },
                 );
             }
@@ -183,10 +198,98 @@ impl Snapshot {
         }
 
         Self {
-            schema_version: 1,
+            schema_version: SNAPSHOT_SCHEMA_VERSION,
             tokenizer: tokenizer.to_string(),
             total_tokens,
             servers,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deserializes_v1_snapshot_without_content_hash() {
+        let v1_json = r#"{
+            "schemaVersion": 1,
+            "tokenizer": "cl100k_base",
+            "totalTokens": 12,
+            "servers": {
+                "demo": {
+                    "totalTokens": 12,
+                    "toolCount": 1,
+                    "tools": {
+                        "ping": {
+                            "totalTokens": 12,
+                            "nameTokens": 1,
+                            "descriptionTokens": 5,
+                            "schemaTokens": 6
+                        }
+                    }
+                }
+            }
+        }"#;
+        let snap: Snapshot = serde_json::from_str(v1_json).unwrap();
+        assert_eq!(snap.schema_version, 1);
+        assert_eq!(snap.servers["demo"].tools["ping"].content_hash, None);
+    }
+
+    #[test]
+    fn snapshot_from_reports_sets_schema_version_2_and_hash() {
+        let report = ServerReport::from_tools(
+            "demo",
+            vec![ToolCost {
+                name: "ping".to_string(),
+                total_tokens: 10,
+                name_tokens: 1,
+                description_tokens: 4,
+                schema_tokens: 5,
+                content_hash: Some("0123456789abcdef".to_string()),
+            }],
+        );
+        let snap = Snapshot::from_reports("approx", &[report]);
+        assert_eq!(snap.schema_version, 2);
+        assert_eq!(
+            snap.servers["demo"].tools["ping"].content_hash.as_deref(),
+            Some("0123456789abcdef")
+        );
+    }
+
+    #[test]
+    fn server_report_sorts_heaviest_first_then_name() {
+        let report = ServerReport::from_tools(
+            "demo",
+            vec![
+                ToolCost {
+                    name: "zeta".to_string(),
+                    total_tokens: 10,
+                    name_tokens: 1,
+                    description_tokens: 4,
+                    schema_tokens: 5,
+                    content_hash: None,
+                },
+                ToolCost {
+                    name: "alpha".to_string(),
+                    total_tokens: 10,
+                    name_tokens: 1,
+                    description_tokens: 4,
+                    schema_tokens: 5,
+                    content_hash: None,
+                },
+                ToolCost {
+                    name: "big".to_string(),
+                    total_tokens: 25,
+                    name_tokens: 1,
+                    description_tokens: 9,
+                    schema_tokens: 15,
+                    content_hash: None,
+                },
+            ],
+        );
+        let names: Vec<&str> = report.tools.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, vec!["big", "alpha", "zeta"]);
+        assert_eq!(report.total_tokens, 45);
     }
 }

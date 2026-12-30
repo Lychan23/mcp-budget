@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -11,6 +11,9 @@ use crate::model::RawTool;
 use crate::transport::McpClient;
 
 const PROTOCOL_VERSION: &str = "2024-11-05";
+const MAX_STDERR_CAPTURE_BYTES: usize = 64 * 1024;
+const MAX_STDERR_DISPLAY_BYTES: usize = 1024;
+const MAX_TOOL_PAGES: usize = 100;
 
 pub struct StdioClient {
     child: Child,
@@ -47,15 +50,16 @@ impl StdioClient {
 
         let stderr_handle = tokio::spawn(async move {
             let mut reader = BufReader::new(stderr);
-            let mut buf = Vec::new();
-            let _ = reader.read_to_end(&mut buf).await;
-            let text = String::from_utf8_lossy(&buf).trim().to_string();
-            const MAX_LEN: usize = 1024;
-            if text.len() > MAX_LEN {
-                format!("...{}", &text[text.len() - MAX_LEN..])
-            } else {
-                text
+            let mut tail = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                match reader.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => append_tail(&mut tail, &chunk[..n], MAX_STDERR_CAPTURE_BYTES),
+                }
             }
+            let text = String::from_utf8_lossy(&tail);
+            truncate_utf8_tail(text.trim(), MAX_STDERR_DISPLAY_BYTES)
         });
 
         let mut client = Self {
@@ -192,8 +196,15 @@ impl McpClient for StdioClient {
     async fn list_tools(&mut self, timeout: Duration) -> Result<Vec<RawTool>> {
         let mut tools = Vec::new();
         let mut cursor: Option<String> = None;
+        let mut seen_cursors = HashSet::new();
+        let mut pages = 0usize;
 
         loop {
+            pages += 1;
+            if pages > MAX_TOOL_PAGES {
+                anyhow::bail!("tools/list pagination exceeded maximum of {MAX_TOOL_PAGES} pages");
+            }
+
             let params = match &cursor {
                 Some(c) => json!({ "cursor": c }),
                 None => json!({}),
@@ -207,12 +218,20 @@ impl McpClient for StdioClient {
             let mut parsed: Vec<RawTool> = serde_json::from_value(page_tools)?;
             tools.append(&mut parsed);
 
-            cursor = result
+            let next_cursor = result
                 .get("nextCursor")
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned);
-            if cursor.is_none() {
-                break;
+
+            match next_cursor {
+                None => break,
+                Some(c) if c.is_empty() => break,
+                Some(c) => {
+                    if !seen_cursors.insert(c.clone()) {
+                        anyhow::bail!("tools/list pagination cycle detected on cursor `{c}`");
+                    }
+                    cursor = Some(c);
+                }
             }
         }
 
@@ -224,5 +243,58 @@ impl McpClient for StdioClient {
         let _ = self.child.kill().await;
         let _ = self.child.wait().await;
         Ok(())
+    }
+}
+
+fn append_tail(tail: &mut Vec<u8>, chunk: &[u8], max_bytes: usize) {
+    if max_bytes == 0 {
+        tail.clear();
+        return;
+    }
+    if chunk.len() >= max_bytes {
+        tail.clear();
+        tail.extend_from_slice(&chunk[chunk.len() - max_bytes..]);
+        return;
+    }
+    let overflow = (tail.len() + chunk.len()).saturating_sub(max_bytes);
+    if overflow > 0 {
+        tail.drain(..overflow);
+    }
+    tail.extend_from_slice(chunk);
+}
+
+fn truncate_utf8_tail(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_string();
+    }
+    let mut start = text.len() - max_bytes;
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    format!("...{}", &text[start..])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn append_tail_bounds_memory_to_max_bytes() {
+        let mut tail = Vec::new();
+        append_tail(&mut tail, b"abcdef", 8);
+        assert_eq!(&tail, b"abcdef");
+        append_tail(&mut tail, b"ghij", 8);
+        assert_eq!(&tail, b"cdefghij");
+        append_tail(&mut tail, b"0123456789", 8);
+        assert_eq!(&tail, b"23456789");
+    }
+
+    #[test]
+    fn truncate_utf8_tail_avoids_splitting_multibyte_chars() {
+        let text = "abcééé";
+        assert_eq!(truncate_utf8_tail(text, 20), "abcééé");
+        // Slicing 5 bytes from the end lands inside the first 'é' (2 bytes each).
+        let truncated = truncate_utf8_tail(text, 5);
+        assert_eq!(truncated, "...éé");
     }
 }

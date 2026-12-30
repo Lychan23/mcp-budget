@@ -29,11 +29,12 @@ pub enum Command {
 pub enum OutputFormat {
     Table,
     Json,
+    Markdown,
 }
 
 #[derive(Debug, Args)]
 pub struct CheckArgs {
-    /// Path to mcp.json (auto-discovers ./.mcp.json, ./mcp.json, or ./.cursor/mcp.json).
+    /// Path to mcp.json (auto-discovers .mcp.json, mcp.json, .cursor/mcp.json, or .vscode/mcp.json).
     #[arg(long)]
     pub config: Option<PathBuf>,
 
@@ -53,13 +54,17 @@ pub struct CheckArgs {
     #[arg(long)]
     pub tokenizer: Option<String>,
 
-    /// Number of heaviest tools to show in table output.
+    /// Number of heaviest tools to show in table/markdown output.
     #[arg(long, default_value_t = 5)]
     pub top: usize,
 
     /// Per-server connect + tools/list timeout in seconds.
     #[arg(long, default_value_t = 15)]
     pub timeout: u64,
+
+    /// Maximum number of servers to scan concurrently.
+    #[arg(long, default_value_t = 4)]
+    pub concurrency: usize,
 
     /// Restrict check to specific server name(s). Can be repeated.
     #[arg(long)]
@@ -103,6 +108,10 @@ pub struct SnapshotArgs {
     #[arg(long)]
     pub config: Option<PathBuf>,
 
+    /// Path to .mcp-budget.json policy file.
+    #[arg(long)]
+    pub budget_file: Option<PathBuf>,
+
     /// Output baseline snapshot file.
     #[arg(long, default_value = ".mcp-budget.lock.json")]
     pub out: PathBuf,
@@ -114,6 +123,18 @@ pub struct SnapshotArgs {
     /// Per-server connect + tools/list timeout in seconds.
     #[arg(long, default_value_t = 15)]
     pub timeout: u64,
+
+    /// Maximum number of servers to scan concurrently.
+    #[arg(long, default_value_t = 4)]
+    pub concurrency: usize,
+
+    /// Restrict snapshot to specific server name(s). Can be repeated.
+    #[arg(long)]
+    pub server: Vec<String>,
+
+    /// Skip servers that fail to connect instead of aborting the snapshot.
+    #[arg(long)]
+    pub allow_errors: bool,
 }
 
 #[derive(Debug, Args)]
@@ -126,6 +147,10 @@ pub struct DiffArgs {
     #[arg(long)]
     pub config: Option<PathBuf>,
 
+    /// Path to .mcp-budget.json policy file.
+    #[arg(long)]
+    pub budget_file: Option<PathBuf>,
+
     /// Fail if total token growth exceeds this delta.
     #[arg(long)]
     pub max_delta: Option<isize>,
@@ -134,11 +159,31 @@ pub struct DiffArgs {
     #[arg(long)]
     pub fail_on_added: bool,
 
+    /// Fail if any existing tool was removed.
+    #[arg(long)]
+    pub fail_on_removed: bool,
+
+    /// Fail if any existing tool changed tokens or content hash.
+    #[arg(long)]
+    pub fail_on_modified: bool,
+
     /// Per-server connect + tools/list timeout in seconds.
     #[arg(long, default_value_t = 15)]
     pub timeout: u64,
 
+    /// Maximum number of servers to scan concurrently.
+    #[arg(long, default_value_t = 4)]
+    pub concurrency: usize,
+
+    /// Restrict diff to specific server name(s). Can be repeated.
+    #[arg(long)]
+    pub server: Vec<String>,
+
     /// Output format.
     #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
     pub format: OutputFormat,
+
+    /// Skip servers that fail to connect instead of aborting the diff.
+    #[arg(long)]
+    pub allow_errors: bool,
 }
